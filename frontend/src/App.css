@@ -1663,7 +1663,7 @@ a {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px;
-  background: var(--light);
+  background: var(--light-bg);
   transition: box-shadow 0.2s;
 }
 
