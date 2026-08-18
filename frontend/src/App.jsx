@@ -103,7 +103,7 @@ function Layout({ children }) {
       <header className="header">
         <div className="header-top">
           <div className="header-inner">
-            <h1 className="logo" onClick={() => navigate('/')}>AabhaStore</h1>
+            <h1 className="logo" onClick={() => navigate('/')}>Aabha<span>Store</span></h1>
             <form onSubmit={handleSearch} className="search-bar">
               <input
                 type="text"
@@ -348,11 +348,13 @@ function ProductCard({ product }) {
         <p className="brand">{product.brand_name || ''}</p>
         {product.rating && (
           <p className="rating">
-            <span className="stars">{'★'.repeat(Math.round(product.rating))}{'☆'.repeat(5 - Math.round(product.rating))}</span>
-            <span className="rating-num">{product.rating}</span>
+            <span className="stars">★ {product.rating}</span>
+            <span className="rating-num">({product.rating} out of 5)</span>
           </p>
         )}
-        <p className="price">{formatPrice(product.min_price)}</p>
+        <div className="price-row">
+          <span className="price">{formatPrice(product.min_price)}</span>
+        </div>
         {product.listings && product.listings.length > 0 && (
           <p className="vendor">{product.listings.length} seller(s)</p>
         )}
@@ -463,7 +465,7 @@ function ProductDetailPage() {
                 <span className="current-price">{formatPrice(selected.selling_price)}</span>
                 {discount > 0 && (
                   <>
-                    <span className="mrp-price">{formatPrice(selected.mrp)}</span>
+                    <span className="mrp">{formatPrice(selected.mrp)}</span>
                     <span className="discount-badge">{discount}% off</span>
                   </>
                 )}
