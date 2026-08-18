@@ -1,0 +1,1340 @@
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
+import { useEffect, useState, createContext, useContext } from 'react'
+import './App.css'
+
+// ---------------------------------------------------------------------------
+// Auth Context
+// ---------------------------------------------------------------------------
+export const AuthContext = createContext(null)
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('aabastore_user')
+      return saved ? JSON.parse(saved) : null
+    } catch {
+      return null
+    }
+  })
+  const [token, setToken] = useState(() => localStorage.getItem('aabastore_token') || '')
+
+  const login = (userData, accessToken) => {
+    setUser(userData)
+    setToken(accessToken)
+    localStorage.setItem('aabastore_user', JSON.stringify(userData))
+    localStorage.setItem('aabastore_token', accessToken)
+  }
+
+  const logout = () => {
+    setUser(null)
+    setToken('')
+    localStorage.removeItem('aabastore_user')
+    localStorage.removeItem('aabastore_token')
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, token, login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  )
+}
+
+export const useAuth = () => useContext(AuthContext)
+
+// ---------------------------------------------------------------------------
+// Helper functions
+// ---------------------------------------------------------------------------
+const API_URL = '/api/v1'
+
+async function apiFetch(path, options = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  }
+  const authToken = localStorage.getItem('aabastore_token')
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`
+  }
+  const resp = await fetch(`${API_URL}${path}`, { ...options, headers })
+  const data = await resp.json()
+  if (!resp.ok) {
+    throw new Error(data.detail || data.message || 'Request failed')
+  }
+  return data
+}
+
+function formatPrice(price) {
+  if (price === null || price === undefined) return '₹0'
+  const num = parseFloat(price)
+  return `₹${num.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+}
+
+// ---------------------------------------------------------------------------
+// Layout Components
+// ---------------------------------------------------------------------------
+function Layout({ children }) {
+  const { user, logout } = useAuth()
+  const [search, setSearch] = useState('')
+  const [categories, setCategories] = useState([])
+  const [accountOpen, setAccountOpen] = useState(false)
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+
+  useEffect(() => {
+    fetch(`${API_URL}/categories/`)
+      .then(r => r.json())
+      .then(d => setCategories(d.results || d || []))
+      .catch(() => {})
+  }, [])
+
+  // Sync search input with URL query param
+  useEffect(() => {
+    const q = searchParams.get('q')
+    if (q !== null) setSearch(q)
+  }, [searchParams])
+
+  const handleSearch = (e) => {
+    e.preventDefault()
+    navigate(`/?q=${encodeURIComponent(search)}`)
+  }
+
+  return (
+    <div className="layout">
+      <header className="header">
+        <div className="header-top">
+          <div className="header-inner">
+            <h1 className="logo" onClick={() => navigate('/')}>AabhaStore</h1>
+            <form onSubmit={handleSearch} className="search-bar">
+              <input
+                type="text"
+                placeholder="Search for products, brands and more..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+              />
+              <button type="submit" aria-label="Search">🔍</button>
+            </form>
+            <nav className="nav">
+              <div className="account-menu" onMouseEnter={() => setAccountOpen(true)} onMouseLeave={() => setAccountOpen(false)}>
+                {user ? (
+                  <>
+                    <span className="account-trigger">
+                      <span className="account-label">Hello, {user.first_name || user.email.split('@')[0]}</span>
+                      <span className="account-sub">Account & Lists</span>
+                    </span>
+                    {accountOpen && (
+                      <div className="account-dropdown">
+                        <Link to="/profile">👤 My Profile</Link>
+                        <Link to="/profile#addresses">📍 My Addresses</Link>
+                        <Link to="/orders">📦 My Orders</Link>
+                        <Link to="/cart">🛒 My Cart</Link>
+                        <button onClick={logout} className="logout-btn">Logout</button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span className="account-trigger" onClick={() => navigate('/login')}>
+                      <span className="account-label">Hello, Sign in</span>
+                      <span className="account-sub">Account & Lists</span>
+                    </span>
+                  </>
+                )}
+              </div>
+              <Link to="/orders" className="nav-link">
+                <span className="account-label">Returns</span>
+                <span className="account-sub">& Orders</span>
+              </Link>
+              <Link to="/cart" className="cart-link">
+                <span className="cart-icon">🛒</span>
+                <span className="cart-label">Cart</span>
+              </Link>
+            </nav>
+          </div>
+        </div>
+        {categories.length > 0 && (
+          <div className="category-bar">
+            <span className="category-title">☰ Shop by Category</span>
+            {categories.map(cat => (
+              <Link key={cat.id} to={`/?category=${cat.id}`}>{cat.name}</Link>
+            ))}
+          </div>
+        )}
+      </header>
+      <main className="main">{children}</main>
+      <footer className="footer">
+        <div className="footer-inner">
+          <div className="footer-col">
+            <h4>Get to Know Us</h4>
+            <a>About AabhaStore</a>
+            <a>Careers</a>
+            <a>Press Releases</a>
+          </div>
+          <div className="footer-col">
+            <h4>Let Us Help You</h4>
+            <a>Your Account</a>
+            <a>Your Orders</a>
+            <a>Shipping Rates & Policies</a>
+            <a>Returns & Replacements</a>
+          </div>
+          <div className="footer-col">
+            <h4>Make Money with Us</h4>
+            <a>Sell on AabhaStore</a>
+            <a>Become a Vendor</a>
+            <a>Fulfilment by AabhaStore</a>
+          </div>
+          <div className="footer-col">
+            <h4>Payment Methods</h4>
+            <a>UPI</a>
+            <a>Net Banking</a>
+            <a>Credit / Debit Cards</a>
+            <a>EMI Options</a>
+          </div>
+        </div>
+        <div className="footer-bottom">
+          <p>© 2026 AabhaStore Marketplace. All rights reserved.</p>
+        </div>
+      </footer>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Home / Product Listing
+// ---------------------------------------------------------------------------
+function HomePage() {
+  const [products, setProducts] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [categories, setCategories] = useState([])
+  const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
+
+  const q = searchParams.get('q') || ''
+  const category = searchParams.get('category') || ''
+  const sort = searchParams.get('sort') || ''
+
+  useEffect(() => {
+    let url = `${API_URL}/products/`
+    const queryParams = []
+    if (q) queryParams.push(`search=${encodeURIComponent(q)}`)
+    if (category) queryParams.push(`category=${category}`)
+    if (sort) queryParams.push(`sort=${sort}`)
+    if (!q && !category) queryParams.push('page_size=100')
+    if (queryParams.length) url += `?${queryParams.join('&')}`
+
+    setLoading(true)
+    fetch(url)
+      .then(r => r.json())
+      .then(d => setProducts(d.results || d || []))
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [q, category, sort])
+
+  useEffect(() => {
+    fetch(`${API_URL}/categories/`)
+      .then(r => r.json())
+      .then(d => setCategories(d.results || d || []))
+      .catch(() => {})
+  }, [])
+
+  const updateParams = (key, value) => {
+    const newParams = new URLSearchParams(searchParams)
+    if (value) newParams.set(key, value)
+    else newParams.delete(key)
+    setSearchParams(newParams)
+  }
+
+  // Group products by category for the home page (when no filter is active)
+  const groupedByCategory = !q && !category ? categories.map(cat => ({
+    ...cat,
+    products: products.filter(p => p.category === cat.id),
+  })).filter(g => g.products.length > 0) : []
+
+  return (
+    <div className="home">
+      {!q && !category && (
+        <section className="hero">
+          <div className="hero-content">
+            <h2>Discover Amazing Products</h2>
+            <p>Shop from multiple trusted vendors in one place</p>
+            <div className="hero-badges">
+              <span>🚚 Free Delivery</span>
+              <span>🔄 Easy Returns</span>
+              <span>🔒 Secure Payments</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {q && (
+        <div className="search-results-header">
+          <h2>Results for "{q}"</h2>
+          <p>{products.length} product(s) found</p>
+        </div>
+      )}
+
+      {category && (
+        <div className="search-results-header">
+          <h2>{categories.find(c => c.id === Number(category))?.name || 'Category'} Products</h2>
+          <p>{products.length} product(s) found</p>
+        </div>
+      )}
+
+      <div className="filters">
+        <select value={sort} onChange={e => updateParams('sort', e.target.value)}>
+          <option value="">Sort: Relevance</option>
+          <option value="price_low">Price: Low to High</option>
+          <option value="price_high">Price: High to Low</option>
+          <option value="newest">Newest</option>
+        </select>
+      </div>
+
+      {error && <div className="error-banner">{error}</div>}
+      {loading ? (
+        <div className="loading">Loading products...</div>
+      ) : (q || category) ? (
+        products.length === 0 ? (
+          <div className="empty-state">
+            <p>No products found. Try a different search.</p>
+            <button onClick={() => navigate('/')}>Browse All Products</button>
+          </div>
+        ) : (
+          <div className="product-grid">
+            {products.map(product => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+        )
+      ) : groupedByCategory.length > 0 ? (
+        <div className="category-sections">
+          {groupedByCategory.map(group => (
+            <section key={group.id} className="category-section">
+              <div className="section-header">
+                <h3>{group.name}</h3>
+                <Link to={`/?category=${group.id}`}>See all →</Link>
+              </div>
+              <div className="product-grid">
+                {group.products.map(product => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <div className="product-grid">
+          {products.map(product => (
+            <ProductCard key={product.id} product={product} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ProductCard({ product }) {
+  const navigate = useNavigate()
+  return (
+    <div className="product-card" onClick={() => navigate(`/products/${product.id}`)}>
+      <div className="product-image">
+        {product.images && product.images.length > 0 ? (
+          <img src={product.images[0].image_url || product.images[0].image} alt={product.name} />
+        ) : (
+          <div className="no-image">📦</div>
+        )}
+      </div>
+      <div className="product-info">
+        <h3>{product.name}</h3>
+        <p className="brand">{product.brand_name || ''}</p>
+        {product.rating && (
+          <p className="rating">
+            <span className="stars">{'★'.repeat(Math.round(product.rating))}{'☆'.repeat(5 - Math.round(product.rating))}</span>
+            <span className="rating-num">{product.rating}</span>
+          </p>
+        )}
+        <p className="price">{formatPrice(product.min_price)}</p>
+        {product.listings && product.listings.length > 0 && (
+          <p className="vendor">{product.listings.length} seller(s)</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Product Detail
+// ---------------------------------------------------------------------------
+function ProductDetailPage() {
+  const { id } = useParams()
+  const [product, setProduct] = useState(null)
+  const [skus, setSkus] = useState([])
+  const [selectedSku, setSelectedSku] = useState(null)
+  const [quantity, setQuantity] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [added, setAdded] = useState(false)
+  const { user } = useAuth()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    setLoading(true)
+    setAdded(false)
+    Promise.all([
+      fetch(`${API_URL}/products/${id}/`).then(r => r.json()),
+      fetch(`${API_URL}/skus/?product_id=${id}`).then(r => r.json()),
+    ])
+      .then(([prodData, skuData]) => {
+        setProduct(prodData)
+        const skuList = skuData.results || skuData || []
+        setSkus(skuList)
+        if (skuList.length > 0) setSelectedSku(skuList[0].id)
+      })
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [id])
+
+  const addToCart = async () => {
+    if (!user) {
+      navigate('/login')
+      return
+    }
+    try {
+      await apiFetch('/cart/', {
+        method: 'POST',
+        body: JSON.stringify({ sku_id: selectedSku, quantity }),
+      })
+      setAdded(true)
+      setTimeout(() => setAdded(false), 3000)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  if (loading) return <div className="loading">Loading product...</div>
+  if (error) return <div className="error-banner">{error}</div>
+  if (!product) return <div className="empty-state">Product not found</div>
+
+  const selected = skus.find(s => s.id === Number(selectedSku))
+  const discount = selected && parseFloat(selected.mrp) > parseFloat(selected.selling_price)
+    ? Math.round((1 - parseFloat(selected.selling_price) / parseFloat(selected.mrp)) * 100)
+    : 0
+
+  return (
+    <div className="product-detail">
+      <div className="breadcrumb">
+        <Link to="/">Home</Link> › <Link to={`/?category=${product.category}`}>{product.category_name}</Link> › <span>{product.name}</span>
+      </div>
+      <div className="detail-grid">
+        <div className="detail-images">
+          {product.images && product.images.length > 0 ? (
+            <img src={product.images[0].image_url || product.images[0].image} alt={product.name} />
+          ) : (
+            <div className="no-image large">📦</div>
+          )}
+        </div>
+        <div className="detail-info">
+          <h1>{product.name}</h1>
+          <p className="detail-brand">{product.brand_name}</p>
+          <p className="detail-category">{product.category_name}</p>
+          {product.rating && (
+            <p className="rating">
+              <span className="stars">{'★'.repeat(Math.round(product.rating))}{'☆'.repeat(5 - Math.round(product.rating))}</span>
+              <span className="rating-num">{product.rating} out of 5</span>
+            </p>
+          )}
+          <p className="detail-desc">{product.description}</p>
+
+          {skus.length > 0 && (
+            <div className="sku-selector">
+              <h3>Select Variant</h3>
+              <select value={selectedSku} onChange={e => setSelectedSku(Number(e.target.value))}>
+                {skus.map(sku => (
+                  <option key={sku.id} value={sku.id}>
+                    {sku.variant_label} - {formatPrice(sku.selling_price)} ({sku.available_stock} in stock)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {selected && (
+            <div className="buy-box">
+              <div className="price-row">
+                <span className="current-price">{formatPrice(selected.selling_price)}</span>
+                {discount > 0 && (
+                  <>
+                    <span className="mrp-price">{formatPrice(selected.mrp)}</span>
+                    <span className="discount-badge">{discount}% off</span>
+                  </>
+                )}
+              </div>
+              <p className="tax-note">Inclusive of all taxes</p>
+              <div className="qty-row">
+                <label>Quantity:</label>
+                <button onClick={() => setQuantity(Math.max(1, quantity - 1))}>−</button>
+                <span>{quantity}</span>
+                <button onClick={() => setQuantity(quantity + 1)}>+</button>
+              </div>
+              <div className="buy-buttons">
+                <button className="add-to-cart" onClick={addToCart}>
+                  {added ? '✓ Added to Cart' : 'Add to Cart'}
+                </button>
+                <button className="buy-now" onClick={addToCart}>Buy Now</button>
+              </div>
+              {added && <p className="added-note">✓ Item added to your cart. <Link to="/cart">View Cart</Link></p>}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Cart Page
+// ---------------------------------------------------------------------------
+function CartPage() {
+  const [cart, setCart] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const { user } = useAuth()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    if (!user) {
+      navigate('/login')
+      return
+    }
+    fetch(`${API_URL}/cart/`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
+    })
+      .then(r => r.json())
+      .then(d => setCart(d))
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [user, navigate])
+
+  const refreshCart = async () => {
+    const data = await fetch(`${API_URL}/cart/`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
+    }).then(r => r.json())
+    setCart(data)
+  }
+
+  const updateQty = async (itemId, newQty) => {
+    if (newQty < 1) return
+    const resp = await fetch(`${API_URL}/cart/items/${itemId}/`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${localStorage.getItem('aabastore_token')}`,
+      },
+      body: JSON.stringify({ quantity: newQty }),
+    })
+    if (resp.ok) refreshCart()
+  }
+
+  const removeItem = async (itemId) => {
+    const resp = await fetch(`${API_URL}/cart/items/${itemId}/`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
+    })
+    if (resp.ok) refreshCart()
+  }
+
+  if (loading) return <div className="loading">Loading cart...</div>
+  if (error) return <div className="error-banner">{error}</div>
+
+  const items = cart?.items || []
+  const total = items.reduce((sum, item) => sum + parseFloat(item.line_total || 0), 0)
+
+  return (
+    <div className="cart-page">
+      <h1>Shopping Cart</h1>
+      {items.length === 0 ? (
+        <div className="empty-state">
+          <p>Your cart is empty</p>
+          <button onClick={() => navigate('/')}>Continue Shopping</button>
+        </div>
+      ) : (
+        <div className="cart-layout">
+          <div className="cart-items">
+            {items.map(item => (
+              <div key={item.id} className="cart-item">
+                <div className="cart-item-info">
+                  <h3>{item.product_name}</h3>
+                  <p className="variant">{item.variant_label}</p>
+                  <p className="sku">{item.sku_code}</p>
+                  <p className="price">{formatPrice(item.price)}</p>
+                </div>
+                <div className="cart-item-actions">
+                  <div className="qty-control">
+                    <button onClick={() => updateQty(item.id, item.quantity - 1)}>−</button>
+                    <span>{item.quantity}</span>
+                    <button onClick={() => updateQty(item.id, item.quantity + 1)}>+</button>
+                  </div>
+                  <button className="remove-btn" onClick={() => removeItem(item.id)}>Remove</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="cart-summary">
+            <h3>Order Summary</h3>
+            <div className="summary-row">
+              <span>Subtotal ({items.length} item{items.length > 1 ? 's' : ''})</span>
+              <span>{formatPrice(total)}</span>
+            </div>
+            <div className="summary-row">
+              <span>Shipping</span>
+              <span>Calculated at checkout</span>
+            </div>
+            <div className="summary-row total">
+              <span>Total</span>
+              <span>{formatPrice(total)}</span>
+            </div>
+            <button className="checkout-btn" onClick={() => navigate('/checkout')}>Proceed to Checkout</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Checkout Page
+// ---------------------------------------------------------------------------
+function CheckoutPage() {
+  const [addresses, setAddresses] = useState([])
+  const [selectedAddressId, setSelectedAddressId] = useState('')
+  const [address, setAddress] = useState('')
+  const [city, setCity] = useState('')
+  const [state, setState] = useState('')
+  const [postalCode, setPostalCode] = useState('')
+  const [phone, setPhone] = useState('')
+  const [couponCode, setCouponCode] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [orderData, setOrderData] = useState(null)
+  const { user } = useAuth()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    if (!user) {
+      navigate('/login')
+      return
+    }
+    // Load saved addresses
+    fetch(`${API_URL}/me/addresses/`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
+    })
+      .then(r => r.json())
+      .then(d => {
+        const list = d.results || d || []
+        setAddresses(list)
+        if (list.length > 0) {
+          const def = list.find(a => a.is_default) || list[0]
+          setSelectedAddressId(def.id)
+          setAddress(def.line1)
+          setCity(def.city)
+          setState(def.state)
+          setPostalCode(def.postal_code)
+          setPhone(def.phone || user?.phone || '')
+        }
+      })
+      .catch(() => {})
+  }, [user, navigate])
+
+  const selectAddress = (addr) => {
+    setSelectedAddressId(addr.id)
+    setAddress(addr.line1)
+    setCity(addr.city)
+    setState(addr.state)
+    setPostalCode(addr.postal_code)
+    setPhone(addr.phone || user?.phone || '')
+  }
+
+  const placeOrder = async () => {
+    if (!address || !city || !state || !postalCode) {
+      setError('Please fill in all shipping fields')
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      const body = {
+        shipping_address: {
+          line1: address,
+          city,
+          state,
+          postal_code: postalCode,
+          country: 'India',
+          phone: phone || user?.phone || '',
+        },
+      }
+      if (couponCode) body.coupon_code = couponCode
+
+      const data = await apiFetch('/checkout/', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      setOrderData(data)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (orderData) {
+    return (
+      <div className="order-success">
+        <h2>🎉 Order Placed!</h2>
+        <p>Order Number: <strong>{orderData.order_number}</strong></p>
+        <p>Total: <strong>{formatPrice(orderData.grand_total)}</strong></p>
+        <p>Status: {orderData.status}</p>
+        <button onClick={() => navigate('/orders')}>View My Orders</button>
+        <button onClick={() => navigate('/')} className="secondary">Continue Shopping</button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="checkout-page">
+      <h1>Checkout</h1>
+      {error && <div className="error-banner">{error}</div>}
+      <div className="checkout-form">
+        {addresses.length > 0 && (
+          <>
+            <h3>Saved Addresses</h3>
+            <div className="saved-addresses">
+              {addresses.map(addr => (
+                <div
+                  key={addr.id}
+                  className={`saved-address ${selectedAddressId === addr.id ? 'selected' : ''}`}
+                  onClick={() => selectAddress(addr)}
+                >
+                  <p className="addr-label">{addr.label || 'Address'}{addr.is_default ? ' (Default)' : ''}</p>
+                  <p>{addr.line1}{addr.line2 ? `, ${addr.line2}` : ''}</p>
+                  <p>{addr.city}, {addr.state} - {addr.postal_code}</p>
+                  <p>{addr.phone}</p>
+                </div>
+              ))}
+            </div>
+            <p className="or-divider">— or enter a new address —</p>
+          </>
+        )}
+
+        <h3>Shipping Address</h3>
+        <label>Address Line</label>
+        <input value={address} onChange={e => setAddress(e.target.value)} placeholder="Street address" />
+
+        <div className="form-row">
+          <div>
+            <label>City</label>
+            <input value={city} onChange={e => setCity(e.target.value)} placeholder="City" />
+          </div>
+          <div>
+            <label>State</label>
+            <input value={state} onChange={e => setState(e.target.value)} placeholder="State" />
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div>
+            <label>Postal Code</label>
+            <input value={postalCode} onChange={e => setPostalCode(e.target.value)} placeholder="PIN code" />
+          </div>
+          <div>
+            <label>Phone</label>
+            <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="Phone number" />
+          </div>
+        </div>
+
+        <h3>Coupon</h3>
+        <input
+          value={couponCode}
+          onChange={e => setCouponCode(e.target.value)}
+          placeholder="Enter coupon code (optional)"
+        />
+
+        <button className="place-order" onClick={placeOrder} disabled={loading}>
+          {loading ? 'Placing Order...' : 'Place Order'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Orders Page
+// ---------------------------------------------------------------------------
+function OrdersPage() {
+  const [orders, setOrders] = useState([])
+  const [loading, setLoading] = useState(true)
+  const { user } = useAuth()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    if (!user) {
+      navigate('/login')
+      return
+    }
+    fetch(`${API_URL}/orders/`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
+    })
+      .then(r => r.json())
+      .then(d => setOrders(d.results || d || []))
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [user, navigate])
+
+  if (loading) return <div className="loading">Loading orders...</div>
+
+  return (
+    <div className="orders-page">
+      <h1>My Orders</h1>
+      {orders.length === 0 ? (
+        <div className="empty-state">
+          <p>No orders yet</p>
+          <button onClick={() => navigate('/')}>Start Shopping</button>
+        </div>
+      ) : (
+        <div className="order-list">
+          {orders.map(order => (
+            <div key={order.id} className="order-card">
+              <div className="order-header">
+                <div className="order-header-left">
+                  <span className="order-number">{order.order_number}</span>
+                  <span className="order-date">Placed: {new Date(order.placed_at).toLocaleString('en-IN')}</span>
+                </div>
+                <span className={`order-status status-${order.status.toLowerCase()}`}>{order.status}</span>
+              </div>
+              <div className="order-body">
+                <p>Total: <strong>{formatPrice(order.grand_total)}</strong></p>
+                {order.vendororders && order.vendororders.map(vo => (
+                  <div key={vo.id} className="vendor-order">
+                    <p className="vendor-name">{vo.vendor_name}</p>
+                    <p>Status: {vo.status}</p>
+                    <p>Net Payable: {formatPrice(vo.net_payable)}</p>
+                    {vo.items && vo.items.length > 0 && (
+                      <div className="order-items">
+                        {vo.items.map(item => (
+                          <div key={item.id} className="order-item">
+                            <span>{item.product_name_snapshot}</span>
+                            <span>Qty: {item.quantity}</span>
+                            <span>{formatPrice(item.line_total)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Profile Page (NEW)
+// ---------------------------------------------------------------------------
+function ProfilePage() {
+  const { user, login } = useAuth()
+  const navigate = useNavigate()
+  const [firstName, setFirstName] = useState(user?.first_name || '')
+  const [lastName, setLastName] = useState(user?.last_name || '')
+  const [phone, setPhone] = useState(user?.phone || '')
+  const [addresses, setAddresses] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  // Address form state
+  const [addrLabel, setAddrLabel] = useState('Home')
+  const [addrLine1, setAddrLine1] = useState('')
+  const [addrLine2, setAddrLine2] = useState('')
+  const [addrCity, setAddrCity] = useState('')
+  const [addrState, setAddrState] = useState('')
+  const [addrPostal, setAddrPostal] = useState('')
+  const [addrPhone, setAddrPhone] = useState('')
+  const [addrDefault, setAddrDefault] = useState(false)
+  const [editingAddrId, setEditingAddrId] = useState(null)
+
+  useEffect(() => {
+    if (!user) {
+      navigate('/login')
+      return
+    }
+    loadAddresses()
+  }, [user, navigate])
+
+  const loadAddresses = async () => {
+    try {
+      const data = await apiFetch('/me/addresses/')
+      setAddresses(data.results || data || [])
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const saveProfile = async (e) => {
+    e.preventDefault()
+    setSaving(true)
+    setMessage('')
+    setError('')
+    try {
+      const data = await apiFetch('/me/', {
+        method: 'PATCH',
+        body: JSON.stringify({ first_name: firstName, last_name: lastName, phone }),
+      })
+      login({ ...user, ...data }, localStorage.getItem('aabastore_token'))
+      setMessage('Profile updated successfully')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const saveAddress = async (e) => {
+    e.preventDefault()
+    setSaving(true)
+    setMessage('')
+    setError('')
+    const payload = {
+      label: addrLabel,
+      line1: addrLine1,
+      line2: addrLine2,
+      city: addrCity,
+      state: addrState,
+      postal_code: addrPostal,
+      phone: addrPhone || user?.phone || '',
+      is_default: addrDefault,
+    }
+    try {
+      if (editingAddrId) {
+        await apiFetch(`/me/addresses/${editingAddrId}/`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+        setMessage('Address updated successfully')
+      } else {
+        await apiFetch('/me/addresses/', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        setMessage('Address added successfully')
+      }
+      // Reset form
+      setAddrLabel('Home')
+      setAddrLine1('')
+      setAddrLine2('')
+      setAddrCity('')
+      setAddrState('')
+      setAddrPostal('')
+      setAddrPhone('')
+      setAddrDefault(false)
+      setEditingAddrId(null)
+      await loadAddresses()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const editAddress = (addr) => {
+    setEditingAddrId(addr.id)
+    setAddrLabel(addr.label || 'Home')
+    setAddrLine1(addr.line1)
+    setAddrLine2(addr.line2 || '')
+    setAddrCity(addr.city)
+    setAddrState(addr.state)
+    setAddrPostal(addr.postal_code)
+    setAddrPhone(addr.phone || '')
+    setAddrDefault(addr.is_default)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const deleteAddress = async (addrId) => {
+    if (!window.confirm('Are you sure you want to delete this address?')) return
+    try {
+      await apiFetch(`/me/addresses/${addrId}/`, { method: 'DELETE' })
+      setMessage('Address deleted')
+      await loadAddresses()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const setDefaultAddress = async (addr) => {
+    try {
+      await apiFetch(`/me/addresses/${addr.id}/`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_default: true }),
+      })
+      await loadAddresses()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  if (loading) return <div className="loading">Loading profile...</div>
+
+  return (
+    <div className="profile-page">
+      <h1>My Account</h1>
+      {message && <div className="success-banner">{message}</div>}
+      {error && <div className="error-banner">{error}</div>}
+
+      <div className="profile-layout">
+        <div className="profile-sidebar">
+          <div className="profile-avatar">
+            <span className="avatar-circle">{(user?.first_name || 'U')[0].toUpperCase()}</span>
+            <div>
+              <h3>{user?.full_name || user?.first_name || 'User'}</h3>
+              <p>{user?.email}</p>
+            </div>
+          </div>
+          <nav className="profile-nav">
+            <a href="#profile-info" className="active">👤 Profile Information</a>
+            <a href="#addresses">📍 My Addresses</a>
+            <a href="#orders" onClick={(e) => { e.preventDefault(); navigate('/orders') }}>📦 My Orders</a>
+          </nav>
+        </div>
+
+        <div className="profile-content">
+          <section id="profile-info" className="profile-section">
+            <h2>Profile Information</h2>
+            <form onSubmit={saveProfile} className="profile-form">
+              <div className="form-row">
+                <div>
+                  <label>First Name</label>
+                  <input value={firstName} onChange={e => setFirstName(e.target.value)} required />
+                </div>
+                <div>
+                  <label>Last Name</label>
+                  <input value={lastName} onChange={e => setLastName(e.target.value)} />
+                </div>
+              </div>
+              <label>Email</label>
+              <input value={user?.email || ''} disabled className="disabled-input" />
+              <label>Phone</label>
+              <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 98765 43210" />
+              <button type="submit" className="save-btn" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Changes'}
+              </button>
+            </form>
+          </section>
+
+          <section id="addresses" className="profile-section">
+            <h2>My Addresses</h2>
+            {addresses.length > 0 ? (
+              <div className="address-list">
+                {addresses.map(addr => (
+                  <div key={addr.id} className="address-card">
+                    <div className="address-card-header">
+                      <span className="addr-label">{addr.label || 'Address'}</span>
+                      {addr.is_default && <span className="default-badge">Default</span>}
+                    </div>
+                    <p>{addr.line1}{addr.line2 ? `, ${addr.line2}` : ''}</p>
+                    <p>{addr.city}, {addr.state} - {addr.postal_code}</p>
+                    <p>{addr.country}</p>
+                    <p>Phone: {addr.phone}</p>
+                    <div className="address-actions">
+                      <button onClick={() => editAddress(addr)}>✏️ Edit</button>
+                      {!addr.is_default && (
+                        <button onClick={() => setDefaultAddress(addr)}>Set Default</button>
+                      )}
+                      <button onClick={() => deleteAddress(addr.id)} className="danger">🗑️ Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="no-addresses">No addresses saved yet.</p>
+            )}
+
+            <h3 className="add-address-title">{editingAddrId ? 'Edit Address' : 'Add New Address'}</h3>
+            <form onSubmit={saveAddress} className="profile-form">
+              <label>Address Label</label>
+              <select value={addrLabel} onChange={e => setAddrLabel(e.target.value)}>
+                <option value="Home">Home</option>
+                <option value="Work">Work</option>
+                <option value="Other">Other</option>
+              </select>
+              <label>Address Line 1</label>
+              <input value={addrLine1} onChange={e => setAddrLine1(e.target.value)} placeholder="House no, street" required />
+              <label>Address Line 2 (optional)</label>
+              <input value={addrLine2} onChange={e => setAddrLine2(e.target.value)} placeholder="Area, landmark" />
+              <div className="form-row">
+                <div>
+                  <label>City</label>
+                  <input value={addrCity} onChange={e => setAddrCity(e.target.value)} required />
+                </div>
+                <div>
+                  <label>State</label>
+                  <input value={addrState} onChange={e => setAddrState(e.target.value)} required />
+                </div>
+              </div>
+              <div className="form-row">
+                <div>
+                  <label>Postal Code</label>
+                  <input value={addrPostal} onChange={e => setAddrPostal(e.target.value)} required />
+                </div>
+                <div>
+                  <label>Phone</label>
+                  <input value={addrPhone} onChange={e => setAddrPhone(e.target.value)} placeholder="+91 98765 43210" />
+                </div>
+              </div>
+              <label className="checkbox-label">
+                <input type="checkbox" checked={addrDefault} onChange={e => setAddrDefault(e.target.checked)} />
+                Set as default address
+              </label>
+              <div className="form-actions">
+                <button type="submit" className="save-btn" disabled={saving}>
+                  {saving ? 'Saving...' : (editingAddrId ? 'Update Address' : 'Add Address')}
+                </button>
+                {editingAddrId && (
+                  <button type="button" className="cancel-btn" onClick={() => {
+                    setEditingAddrId(null)
+                    setAddrLabel('Home')
+                    setAddrLine1('')
+                    setAddrLine2('')
+                    setAddrCity('')
+                    setAddrState('')
+                    setAddrPostal('')
+                    setAddrPhone('')
+                    setAddrDefault(false)
+                  }}>
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+          </section>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Login / Register Pages
+// ---------------------------------------------------------------------------
+function LoginPage() {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const { login } = useAuth()
+  const navigate = useNavigate()
+
+  const handleLogin = async (e) => {
+    e.preventDefault()
+    setLoading(true)
+    setError('')
+    try {
+      const resp = await fetch(`${API_URL}/auth/login/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      })
+      const data = await resp.json()
+      if (!resp.ok) {
+        throw new Error(data.detail || 'Login failed')
+      }
+      login(data.user, data.access_token)
+      navigate('/')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+        <h1 className="auth-logo">AabhaStore</h1>
+        <h2>Login</h2>
+        {error && <div className="error-banner">{error}</div>}
+        <form onSubmit={handleLogin}>
+          <label>Email</label>
+          <input
+            type="email"
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            required
+          />
+          <label>Password</label>
+          <input
+            type="password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            placeholder="••••••••"
+            required
+          />
+          <button type="submit" disabled={loading}>
+            {loading ? 'Logging in...' : 'Login'}
+          </button>
+        </form>
+        <p className="auth-link">
+          Don't have an account? <a onClick={() => navigate('/register')}>Sign up</a>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function RegisterPage() {
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const { login } = useAuth()
+  const navigate = useNavigate()
+
+  const handleRegister = async (e) => {
+    e.preventDefault()
+    setError('')
+    if (password !== confirmPassword) {
+      setError('Passwords do not match')
+      return
+    }
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters')
+      return
+    }
+    setLoading(true)
+    try {
+      const resp = await fetch(`${API_URL}/auth/register/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, first_name: firstName, last_name: lastName, phone }),
+      })
+      const data = await resp.json()
+      if (!resp.ok) {
+        throw new Error(data.detail || 'Registration failed')
+      }
+      login(data.user, data.access_token)
+      navigate('/')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+        <h1 className="auth-logo">AabhaStore</h1>
+        <h2>Create Account</h2>
+        {error && <div className="error-banner">{error}</div>}
+        <form onSubmit={handleRegister}>
+          <div className="form-row">
+            <div>
+              <label>First Name</label>
+              <input
+                type="text"
+                value={firstName}
+                onChange={e => setFirstName(e.target.value)}
+                placeholder="First name"
+                required
+              />
+            </div>
+            <div>
+              <label>Last Name</label>
+              <input
+                type="text"
+                value={lastName}
+                onChange={e => setLastName(e.target.value)}
+                placeholder="Last name"
+              />
+            </div>
+          </div>
+          <label>Email</label>
+          <input
+            type="email"
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            required
+          />
+          <label>Phone (optional)</label>
+          <input
+            type="tel"
+            value={phone}
+            onChange={e => setPhone(e.target.value)}
+            placeholder="+91 98765 43210"
+          />
+          <label>Password</label>
+          <input
+            type="password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            placeholder="At least 8 characters"
+            required
+          />
+          <label>Confirm Password</label>
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={e => setConfirmPassword(e.target.value)}
+            placeholder="Re-enter password"
+            required
+          />
+          <button type="submit" disabled={loading}>
+            {loading ? 'Creating account...' : 'Sign Up'}
+          </button>
+        </form>
+        <p className="auth-link">
+          Already have an account? <a onClick={() => navigate('/login')}>Login</a>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Main App
+// ---------------------------------------------------------------------------
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<Layout><HomePage /></Layout>} />
+      <Route path="/products/:id" element={<Layout><ProductDetailPage /></Layout>} />
+      <Route path="/cart" element={<Layout><CartPage /></Layout>} />
+      <Route path="/checkout" element={<Layout><CheckoutPage /></Layout>} />
+      <Route path="/orders" element={<Layout><OrdersPage /></Layout>} />
+      <Route path="/profile" element={<Layout><ProfilePage /></Layout>} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="*" element={<Navigate to="/" />} />
+    </Routes>
+  )
+}
+
+function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AuthProvider>
+  )
+}
+
+export default App
