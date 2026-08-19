@@ -1,3 +1,4 @@
+from django.contrib.auth.password_validation import validate_password
 from django.db import DatabaseError, connection, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -6,6 +7,7 @@ from rest_framework.decorators import api_view, permission_classes, authenticati
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from django.core.exceptions import ValidationError
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -171,10 +173,30 @@ def logout_view(request):
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
 def change_password_view(request):
-    # This is a stub - implement with proper validation
-    return Response({'detail': 'Password change endpoint'})
+    current_password = request.data.get('current_password', '')
+    new_password = request.data.get('new_password', '')
+    if not current_password or not new_password:
+        return Response(
+            {'detail': 'Current and new passwords are required', 'code': 'PASSWORDS_REQUIRED'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not request.user.check_password(current_password):
+        return Response(
+            {'detail': 'Current password is incorrect', 'code': 'INVALID_CURRENT_PASSWORD'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        validate_password(new_password, request.user)
+    except ValidationError as exc:
+        return Response(
+            {'detail': exc.messages, 'code': 'INVALID_NEW_PASSWORD'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    request.user.set_password(new_password)
+    request.user.save(update_fields=['password', 'updated_at'])
+    return Response({'detail': 'Password changed successfully'})
 
 
 # ---------------------------------------------------------------------------

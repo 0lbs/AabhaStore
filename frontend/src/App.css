@@ -299,7 +299,7 @@ a {
   box-shadow: var(--shadow-lg);
   min-width: 230px;
   padding: 8px;
-  margin-top: 8px;
+  margin-top: 0;
   z-index: 300;
   animation: dropdown-in 0.15s ease;
 }

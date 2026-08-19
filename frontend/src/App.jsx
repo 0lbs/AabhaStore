@@ -18,11 +18,12 @@ export function AuthProvider({ children }) {
   })
   const [token, setToken] = useState(() => localStorage.getItem('aabastore_token') || '')
 
-  const login = (userData, accessToken) => {
+  const login = (userData, accessToken, refreshToken) => {
     setUser(userData)
     setToken(accessToken)
     localStorage.setItem('aabastore_user', JSON.stringify(userData))
     localStorage.setItem('aabastore_token', accessToken)
+    if (refreshToken) localStorage.setItem('aabastore_refresh_token', refreshToken)
   }
 
   const logout = () => {
@@ -30,7 +31,17 @@ export function AuthProvider({ children }) {
     setToken('')
     localStorage.removeItem('aabastore_user')
     localStorage.removeItem('aabastore_token')
+    localStorage.removeItem('aabastore_refresh_token')
   }
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      logout()
+      window.location.assign('/login?reason=session-expired')
+    }
+    window.addEventListener('aabastore:session-expired', handleSessionExpired)
+    return () => window.removeEventListener('aabastore:session-expired', handleSessionExpired)
+  }, [])
 
   return (
     <AuthContext.Provider value={{ user, token, login, logout }}>
@@ -45,8 +56,48 @@ export const useAuth = () => useContext(AuthContext)
 // Helper functions
 // ---------------------------------------------------------------------------
 const API_URL = '/api/v1'
+let refreshPromise = null
 
-async function apiFetch(path, options = {}) {
+function clearExpiredSession() {
+  localStorage.removeItem('aabastore_user')
+  localStorage.removeItem('aabastore_token')
+  localStorage.removeItem('aabastore_refresh_token')
+  window.dispatchEvent(new Event('aabastore:session-expired'))
+}
+
+async function parseResponse(resp) {
+  const contentType = resp.headers.get('content-type') || ''
+  if (!contentType.includes('application/json')) return null
+  try {
+    return await resp.json()
+  } catch {
+    return null
+  }
+}
+
+async function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refreshToken = localStorage.getItem('aabastore_refresh_token')
+      if (!refreshToken) throw new Error('No refresh token')
+      const resp = await fetch(`${API_URL}/auth/token/refresh/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh: refreshToken }),
+      })
+      const data = await parseResponse(resp)
+      if (!resp.ok || !data?.access) throw new Error(data?.detail || 'Session expired')
+      localStorage.setItem('aabastore_token', data.access)
+      if (data.refresh) localStorage.setItem('aabastore_refresh_token', data.refresh)
+      return data.access
+    })().finally(() => {
+      refreshPromise = null
+    })
+  }
+  return refreshPromise
+}
+
+async function apiFetch(path, options = {}, hasRetried = false) {
   const headers = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
@@ -56,9 +107,26 @@ async function apiFetch(path, options = {}) {
     headers.Authorization = `Bearer ${authToken}`
   }
   const resp = await fetch(`${API_URL}${path}`, { ...options, headers })
-  const data = await resp.json()
+  if (resp.status === 401 && !hasRetried && !path.includes('/auth/token/refresh/')) {
+    try {
+      await refreshAccessToken()
+      return apiFetch(path, options, true)
+    } catch {
+      clearExpiredSession()
+    }
+  }
+  const data = await parseResponse(resp)
   if (!resp.ok) {
-    throw new Error(data.detail || data.message || 'Request failed')
+    throw new Error(data?.detail || data?.message || 'Request failed')
+  }
+  return data
+}
+
+async function publicFetch(path) {
+  const resp = await fetch(`${API_URL}${path}`)
+  const data = await parseResponse(resp)
+  if (!resp.ok) {
+    throw new Error(data?.detail || data?.message || 'Request failed')
   }
   return data
 }
@@ -81,8 +149,7 @@ function Layout({ children }) {
   const [searchParams] = useSearchParams()
 
   useEffect(() => {
-    fetch(`${API_URL}/categories/`)
-      .then(r => r.json())
+    publicFetch('/categories/')
       .then(d => setCategories(d.results || d || []))
       .catch(() => {})
   }, [])
@@ -171,10 +238,10 @@ function Layout({ children }) {
           </div>
           <div className="footer-col">
             <h4>Let Us Help You</h4>
-            <a>Your Account</a>
-            <a>Your Orders</a>
+            <Link to="/profile">Your Account</Link>
+            <Link to="/orders">Your Orders</Link>
             <a>Shipping Rates & Policies</a>
-            <a>Returns & Replacements</a>
+            <Link to="/orders">Returns & Replacements</Link>
           </div>
           <div className="footer-col">
             <h4>Make Money with Us</h4>
@@ -223,18 +290,16 @@ function HomePage() {
     if (queryParams.length) url += `?${queryParams.join('&')}`
 
     setLoading(true)
-    fetch(url)
-      .then(r => r.json())
-      .then(d => setProducts(d.results || d || []))
+    publicFetch(url.replace(API_URL, ''))
+      .then(d => setProducts(Array.isArray(d?.results) ? d.results : Array.isArray(d) ? d : []))
       .catch(err => setError(err.message))
       .finally(() => setLoading(false))
   }, [q, category, sort])
 
   useEffect(() => {
-    fetch(`${API_URL}/categories/`)
-      .then(r => r.json())
-      .then(d => setCategories(d.results || d || []))
-      .catch(() => {})
+    publicFetch('/categories/')
+      .then(d => setCategories(Array.isArray(d?.results) ? d.results : Array.isArray(d) ? d : []))
+      .catch(err => setError(err.message))
   }, [])
 
   const updateParams = (key, value) => {
@@ -382,8 +447,8 @@ function ProductDetailPage() {
     setLoading(true)
     setAdded(false)
     Promise.all([
-      fetch(`${API_URL}/products/${id}/`).then(r => r.json()),
-      fetch(`${API_URL}/skus/?product_id=${id}`).then(r => r.json()),
+      publicFetch(`/products/${id}/`),
+      publicFetch(`/skus/?product_id=${id}`),
     ])
       .then(([prodData, skuData]) => {
         setProduct(prodData)
@@ -507,41 +572,37 @@ function CartPage() {
       navigate('/login')
       return
     }
-    fetch(`${API_URL}/cart/`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
-    })
-      .then(r => r.json())
+    apiFetch('/cart/')
       .then(d => setCart(d))
       .catch(err => setError(err.message))
       .finally(() => setLoading(false))
   }, [user, navigate])
 
   const refreshCart = async () => {
-    const data = await fetch(`${API_URL}/cart/`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
-    }).then(r => r.json())
+    const data = await apiFetch('/cart/')
     setCart(data)
   }
 
   const updateQty = async (itemId, newQty) => {
     if (newQty < 1) return
-    const resp = await fetch(`${API_URL}/cart/items/${itemId}/`, {
+    try {
+      await apiFetch(`/cart/items/${itemId}/`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('aabastore_token')}`,
-      },
       body: JSON.stringify({ quantity: newQty }),
-    })
-    if (resp.ok) refreshCart()
+      })
+      await refreshCart()
+    } catch (err) {
+      setError(err.message)
+    }
   }
 
   const removeItem = async (itemId) => {
-    const resp = await fetch(`${API_URL}/cart/items/${itemId}/`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
-    })
-    if (resp.ok) refreshCart()
+    try {
+      await apiFetch(`/cart/items/${itemId}/`, { method: 'DELETE' })
+      await refreshCart()
+    } catch (err) {
+      setError(err.message)
+    }
   }
 
   if (loading) return <div className="loading">Loading cart...</div>
@@ -626,10 +687,7 @@ function CheckoutPage() {
       return
     }
     // Load saved addresses
-    fetch(`${API_URL}/me/addresses/`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
-    })
-      .then(r => r.json())
+    apiFetch('/me/addresses/')
       .then(d => {
         const list = d.results || d || []
         setAddresses(list)
@@ -643,7 +701,7 @@ function CheckoutPage() {
           setPhone(def.phone || user?.phone || '')
         }
       })
-      .catch(() => {})
+      .catch(err => setError(err.message))
   }, [user, navigate])
 
   const selectAddress = (addr) => {
@@ -773,6 +831,7 @@ function CheckoutPage() {
 function OrdersPage() {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const { user } = useAuth()
   const navigate = useNavigate()
 
@@ -781,16 +840,14 @@ function OrdersPage() {
       navigate('/login')
       return
     }
-    fetch(`${API_URL}/orders/`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem('aabastore_token')}` },
-    })
-      .then(r => r.json())
-      .then(d => setOrders(d.results || d || []))
-      .catch(() => {})
+    apiFetch('/orders/')
+      .then(d => setOrders(Array.isArray(d?.results) ? d.results : Array.isArray(d) ? d : []))
+      .catch(err => setError(err.message))
       .finally(() => setLoading(false))
   }, [user, navigate])
 
   if (loading) return <div className="loading">Loading orders...</div>
+  if (error) return <div className="error-banner">{error}</div>
 
   return (
     <div className="orders-page">
@@ -1137,6 +1194,13 @@ function LoginPage() {
   const [loading, setLoading] = useState(false)
   const { login } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+
+  useEffect(() => {
+    if (searchParams.get('reason') === 'session-expired') {
+      setError('Your session expired. Please sign in again.')
+    }
+  }, [searchParams])
 
   const handleLogin = async (e) => {
     e.preventDefault()
@@ -1148,11 +1212,11 @@ function LoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       })
-      const data = await resp.json()
+      const data = await parseResponse(resp)
       if (!resp.ok) {
-        throw new Error(data.detail || 'Login failed')
+        throw new Error(data?.detail || 'Login failed')
       }
-      login(data.user, data.access_token)
+      login(data.user, data.access_token, data.refresh_token)
       navigate('/')
     } catch (err) {
       setError(err.message)
@@ -1226,11 +1290,11 @@ function RegisterPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, first_name: firstName, last_name: lastName, phone }),
       })
-      const data = await resp.json()
+      const data = await parseResponse(resp)
       if (!resp.ok) {
-        throw new Error(data.detail || 'Registration failed')
+        throw new Error(data?.detail || 'Registration failed')
       }
-      login(data.user, data.access_token)
+      login(data.user, data.access_token, data.refresh_token)
       navigate('/')
     } catch (err) {
       setError(err.message)
