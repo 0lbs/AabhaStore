@@ -3270,7 +3270,9 @@ button,
   .category-bar,
   .category-bar.open {
     display: flex;
+    flex-direction: row !important;
     min-height: 45px;
+    align-items: center;
     justify-content: flex-start;
     gap: 0;
     padding: 0 14px;
@@ -3278,15 +3280,21 @@ button,
   }
 
   .category-featured {
+    flex: 0 0 auto;
     gap: 18px !important;
   }
 
   .category-divider {
+    flex: 0 0 auto;
     margin: 0 12px !important;
   }
 
   .category-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
     gap: 20px !important;
+    margin-top: 0;
+    padding-bottom: 0;
     overflow-x: auto;
   }
 

@@ -317,7 +317,7 @@ function Layout({ children }) {
                   <>
                     <span className="account-trigger">
                       <span className="account-label">Welcome, {user.first_name || user.email.split('@')[0]}</span>
-                      <span className="account-sub"><span className="nav-glyph" aria-hidden="true">◎</span> Your space</span>
+                      <span className="account-sub"><span className="nav-glyph" aria-hidden="true">👤</span> Your space</span>
                     </span>
                     {accountOpen && (
                       <div className="account-dropdown">
@@ -333,7 +333,7 @@ function Layout({ children }) {
                   <>
                     <span className="account-trigger" onClick={() => navigate('/login')}>
                       <span className="account-label">New here?</span>
-                      <span className="account-sub"><span className="nav-glyph" aria-hidden="true">◎</span> Join Aabha</span>
+                      <span className="account-sub"><span className="nav-glyph" aria-hidden="true">👤</span> Join Aabha</span>
                     </span>
                   </>
                 )}
@@ -358,7 +358,7 @@ function Layout({ children }) {
               </div>
               <div className="action-menu action-item cart-menu" onMouseEnter={() => setCartOpen(true)} onMouseLeave={() => setCartOpen(false)}>
                 <button type="button" className="action-trigger" onClick={() => setCartOpen(open => !open)} aria-label="Open cart">
-                  <span className="action-icon" aria-hidden="true">▣</span>
+                  <span className="action-icon" aria-hidden="true">🛒</span>
                   {(cartPreview?.item_count || 0) > 0 && <span className="action-badge">{cartPreview.item_count}</span>}
                   <span className="action-text">Cart</span>
                 </button>
