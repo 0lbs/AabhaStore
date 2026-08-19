@@ -52,6 +52,36 @@ export function AuthProvider({ children }) {
 
 export const useAuth = () => useContext(AuthContext)
 
+export const WishlistContext = createContext(null)
+
+export function WishlistProvider({ children }) {
+  const [items, setItems] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('aabastore_wishlist') || '[]')
+    } catch {
+      return []
+    }
+  })
+
+  const toggle = (product) => {
+    setItems(current => {
+      const next = current.some(item => item.id === product.id)
+        ? current.filter(item => item.id !== product.id)
+        : [...current, product]
+      localStorage.setItem('aabastore_wishlist', JSON.stringify(next))
+      return next
+    })
+  }
+
+  return (
+    <WishlistContext.Provider value={{ items, toggle }}>
+      {children}
+    </WishlistContext.Provider>
+  )
+}
+
+export const useWishlist = () => useContext(WishlistContext)
+
 // ---------------------------------------------------------------------------
 // Helper functions
 // ---------------------------------------------------------------------------
@@ -143,10 +173,16 @@ function formatPrice(price) {
 function Layout({ children }) {
   const { user, logout } = useAuth()
   const [search, setSearch] = useState('')
+  const [searchCategory, setSearchCategory] = useState('all')
   const [suggestions, setSuggestions] = useState([])
   const [searchFocused, setSearchFocused] = useState(false)
   const [categories, setCategories] = useState([])
   const [accountOpen, setAccountOpen] = useState(false)
+  const [wishlistOpen, setWishlistOpen] = useState(false)
+  const [cartOpen, setCartOpen] = useState(false)
+  const [cartPreview, setCartPreview] = useState(null)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const { items: wishlistItems } = useWishlist()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
@@ -155,6 +191,24 @@ function Layout({ children }) {
       .then(d => setCategories(d.results || d || []))
       .catch(() => {})
   }, [])
+
+  useEffect(() => {
+    if (!user) {
+      setCartPreview(null)
+      return undefined
+    }
+    let active = true
+    apiFetch('/cart/')
+      .then(data => {
+        if (active) setCartPreview(data)
+      })
+      .catch(() => {
+        if (active) setCartPreview(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [user])
 
   // Sync search input with URL query param
   useEffect(() => {
@@ -189,7 +243,8 @@ function Layout({ children }) {
   const handleSearch = (e) => {
     e.preventDefault()
     setSuggestions([])
-    navigate(`/?q=${encodeURIComponent(search)}`)
+    const categoryParam = searchCategory !== 'all' ? `&category=${searchCategory}` : ''
+    navigate(`/?q=${encodeURIComponent(search)}${categoryParam}`)
   }
 
   const chooseSuggestion = (product) => {
@@ -203,6 +258,14 @@ function Layout({ children }) {
       <header className="header">
         <div className="header-top">
           <div className="header-inner">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setMobileNavOpen(open => !open)}
+              aria-label={mobileNavOpen ? 'Close collections menu' : 'Open collections menu'}
+            >
+              {mobileNavOpen ? '×' : '☰'}
+            </button>
             <h1 className="logo" onClick={() => navigate('/')}>Aabha<span>Store</span></h1>
             <form
               onSubmit={handleSearch}
@@ -210,6 +273,13 @@ function Layout({ children }) {
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
             >
+              <label className="search-category-wrap">
+                <span className="sr-only">Search collection</span>
+                <select value={searchCategory} onChange={e => setSearchCategory(e.target.value)} aria-label="Search collection">
+                  <option value="all">Everything</option>
+                  {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
+              </label>
               <input
                 type="text"
                 placeholder="Find something worth keeping..."
@@ -242,7 +312,7 @@ function Layout({ children }) {
               )}
             </form>
             <nav className="nav">
-              <div className="account-menu" onMouseEnter={() => setAccountOpen(true)} onMouseLeave={() => setAccountOpen(false)}>
+              <div className="account-menu action-item" onMouseEnter={() => setAccountOpen(true)} onMouseLeave={() => setAccountOpen(false)}>
                 {user ? (
                   <>
                     <span className="account-trigger">
@@ -268,23 +338,68 @@ function Layout({ children }) {
                   </>
                 )}
               </div>
-              <Link to="/orders" className="nav-link">
-                <span className="account-label">Your activity</span>
-                <span className="account-sub"><span className="nav-glyph" aria-hidden="true">◇</span> Purchases</span>
-              </Link>
-              <Link to="/cart" className="cart-link">
-                <span className="cart-icon" aria-hidden="true">◌</span>
-                <span className="cart-label">Bag</span>
-              </Link>
+              <div className="action-menu action-item" onMouseEnter={() => setWishlistOpen(true)} onMouseLeave={() => setWishlistOpen(false)}>
+                <button type="button" className="action-trigger" onClick={() => setWishlistOpen(open => !open)} aria-label="Open wishlist">
+                  <span className="action-icon" aria-hidden="true">♡</span>
+                  {wishlistItems.length > 0 && <span className="action-badge">{wishlistItems.length}</span>}
+                  <span className="action-text">Wishlist</span>
+                </button>
+                {wishlistOpen && (
+                  <div className="action-window wishlist-window">
+                    <div className="window-heading"><strong>Saved for later</strong><span>{wishlistItems.length} item{wishlistItems.length === 1 ? '' : 's'}</span></div>
+                    {wishlistItems.length > 0 ? wishlistItems.slice(0, 3).map(item => (
+                      <Link key={item.id} to={`/products/${item.id}`} className="window-item">
+                        <span className="window-item-mark">♡</span>
+                        <span><strong>{item.name}</strong><small>{formatPrice(item.min_price)}</small></span>
+                      </Link>
+                    )) : <p className="window-empty">Tap the heart on a piece to save it here.</p>}
+                  </div>
+                )}
+              </div>
+              <div className="action-menu action-item cart-menu" onMouseEnter={() => setCartOpen(true)} onMouseLeave={() => setCartOpen(false)}>
+                <button type="button" className="action-trigger" onClick={() => setCartOpen(open => !open)} aria-label="Open cart">
+                  <span className="action-icon" aria-hidden="true">▣</span>
+                  {(cartPreview?.item_count || 0) > 0 && <span className="action-badge">{cartPreview.item_count}</span>}
+                  <span className="action-text">Cart</span>
+                </button>
+                {cartOpen && (
+                  <div className="action-window cart-window">
+                    {user ? (
+                      <>
+                        <div className="window-heading"><strong>Your cart</strong><span>{cartPreview?.item_count || 0} item{cartPreview?.item_count === 1 ? '' : 's'}</span></div>
+                        {cartPreview?.items?.length > 0 ? cartPreview.items.slice(0, 3).map(item => (
+                          <div key={item.id} className="window-item">
+                            <span className="window-item-mark">▣</span>
+                            <span><strong>{item.product_name}</strong><small>Qty {item.quantity} · {formatPrice(item.line_total)}</small></span>
+                          </div>
+                        )) : <p className="window-empty">Your cart is ready for its first find.</p>}
+                        <div className="window-footer">
+                          <span>Subtotal</span><strong>{formatPrice((cartPreview?.items || []).reduce((sum, item) => sum + parseFloat(item.line_total || 0), 0))}</strong>
+                        </div>
+                        <Link to="/cart" className="window-primary">Open cart</Link>
+                      </>
+                    ) : (
+                      <div className="window-login"><strong>Your cart travels with your account.</strong><p>Sign in to see saved items and checkout.</p><Link to="/login" className="window-primary">Login / Sign up</Link></div>
+                    )}
+                  </div>
+                )}
+              </div>
             </nav>
           </div>
         </div>
         {categories.length > 0 && (
-          <div className="category-bar">
-            <span className="category-title"><span aria-hidden="true">✦</span> Browse collections</span>
-            {categories.map(cat => (
-              <Link key={cat.id} to={`/?category=${cat.id}`}>{cat.name}</Link>
-            ))}
+          <div className={`category-bar ${mobileNavOpen ? 'open' : ''}`}>
+            <nav className="category-featured" aria-label="Featured collections">
+              <Link to="/?q=men">Men</Link>
+              <Link to="/?q=women">Women</Link>
+              <Link to="/?sort=price_low">Deals</Link>
+            </nav>
+            <span className="category-divider" aria-hidden="true">|</span>
+            <nav className="category-scroll" aria-label="Shop categories">
+              {categories.map(cat => (
+                <Link key={cat.id} to={`/?category=${cat.id}`}>{cat.name}</Link>
+              ))}
+            </nav>
           </div>
         )}
       </header>
@@ -392,6 +507,16 @@ function HomePage() {
         </section>
       )}
 
+      {!q && !category && (
+        <div className="home-intro">
+          <div>
+            <span className="eyebrow">The current edit</span>
+            <h2>Objects with a point of view.</h2>
+          </div>
+          <p>Browse independent makers and everyday upgrades, gathered into easy-to-shop collections.</p>
+        </div>
+      )}
+
       {q && (
         <div className="search-results-header">
           <h2>Results for "{q}"</h2>
@@ -406,13 +531,18 @@ function HomePage() {
         </div>
       )}
 
-      <div className="filters">
+      <div className="catalog-toolbar">
+        <div className="catalog-count">
+          {q || category ? `${products.length} pieces found` : 'Fresh from the marketplace'}
+        </div>
+        <div className="filters">
         <select value={sort} onChange={e => updateParams('sort', e.target.value)}>
           <option value="">Sort: Relevance</option>
           <option value="price_low">Price: Low to High</option>
           <option value="price_high">Price: High to Low</option>
           <option value="newest">Newest</option>
         </select>
+        </div>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
@@ -460,6 +590,8 @@ function HomePage() {
 
 function ProductCard({ product }) {
   const navigate = useNavigate()
+  const { items, toggle } = useWishlist()
+  const saved = items.some(item => item.id === product.id)
   return (
     <div className="product-card" onClick={() => navigate(`/products/${product.id}`)}>
       <div className="product-image">
@@ -468,8 +600,23 @@ function ProductCard({ product }) {
         ) : (
           <div className="no-image">📦</div>
         )}
+        <button
+          type="button"
+          className={`wishlist-button ${saved ? 'saved' : ''}`}
+          onClick={e => {
+            e.stopPropagation()
+            toggle(product)
+          }}
+          aria-label={saved ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`}
+        >
+          {saved ? '♥' : '♡'}
+        </button>
       </div>
       <div className="product-info">
+        <div className="product-card-topline">
+          <span>{product.category_name || 'Aabha edit'}</span>
+          <span aria-hidden="true">↗</span>
+        </div>
         <h3>{product.name}</h3>
         <p className="brand">{product.brand_name || ''}</p>
         {product.rating && (
@@ -484,6 +631,7 @@ function ProductCard({ product }) {
         {product.listings && product.listings.length > 0 && (
           <p className="vendor">{product.listings.length} seller(s)</p>
         )}
+        <div className="product-card-footer">Explore piece <span aria-hidden="true">→</span></div>
       </div>
     </div>
   )
@@ -559,8 +707,10 @@ function ProductDetailPage() {
           ) : (
             <div className="no-image large">📦</div>
           )}
+          <span className="image-caption">Aabha marketplace / {product.category_name}</span>
         </div>
         <div className="detail-info">
+          <span className="eyebrow">Selected for the edit</span>
           <h1>{product.name}</h1>
           <p className="detail-brand">{product.brand_name}</p>
           <p className="detail-category">{product.category_name}</p>
@@ -596,7 +746,7 @@ function ProductDetailPage() {
                   </>
                 )}
               </div>
-              <p className="tax-note">Inclusive of all taxes</p>
+              <p className="tax-note">Taxes included · dispatched by a verified marketplace partner</p>
               <div className="qty-row">
                 <label>Quantity:</label>
                 <button onClick={() => setQuantity(Math.max(1, quantity - 1))}>−</button>
@@ -674,7 +824,8 @@ function CartPage() {
 
   return (
     <div className="cart-page">
-      <h1>Shopping Cart</h1>
+      <span className="eyebrow">Your selection</span>
+      <h1>Your bag</h1>
       {items.length === 0 ? (
         <div className="empty-state">
           <p>Your cart is empty</p>
@@ -1457,9 +1608,11 @@ function AppRoutes() {
 function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
+      <WishlistProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </WishlistProvider>
     </AuthProvider>
   )
 }

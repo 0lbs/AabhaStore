@@ -7,4 +7,6 @@ class Command(BaseCommand):
     help = 'Create the built-in marketplace demo data when the catalog is empty.'
 
     def handle(self, *args, **options):
-        main()
+        result = main()
+        if result:
+            self.stdout.write(self.style.SUCCESS(result))

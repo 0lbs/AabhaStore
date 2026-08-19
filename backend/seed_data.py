@@ -11,6 +11,7 @@ django.setup()
 
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import slugify
 
 from api.accounts.models import Address, User
 from api.cart.models import Cart, CartItem
@@ -114,6 +115,71 @@ PRODUCTS = [
 ]
 
 
+def refresh_legacy_catalog():
+    """Rename the old synthetic fixture without deleting customer data."""
+    legacy_state = (
+        Category.objects.filter(name__startswith='Demo Category').exists()
+        or Product.objects.filter(slug__startswith='demo-product-').exists()
+    )
+    if not legacy_state:
+        return 0
+
+    categories = list(Category.objects.filter(parent__isnull=True).order_by('id'))
+    brands = list(Brand.objects.order_by('id'))
+    legacy_products = list(Product.objects.order_by('id')[:len(PRODUCTS)])
+    vendor_names = [
+        'TechMart', 'FashionHub', 'HomeEssentials', 'BeautyBazaar', 'SportZone',
+        'BookWorld', 'ToyKingdom', 'FreshMart', 'AutoPartsPro', 'WellnessStore',
+    ]
+
+    for index, (name, slug) in enumerate(CATEGORIES):
+        if index >= len(categories):
+            break
+        category = categories[index]
+        category.name = name
+        category.slug = slug
+        category.is_active = True
+        category.save(update_fields=['name', 'slug', 'is_active'])
+
+    for category in categories[len(CATEGORIES):]:
+        if category.name.startswith('Demo Category'):
+            category.is_active = False
+            category.save(update_fields=['is_active'])
+
+    for index, name in enumerate(BRANDS):
+        if index >= len(brands):
+            break
+        brand = brands[index]
+        brand.name = name
+        brand.slug = slugify(name)
+        brand.save(update_fields=['name', 'slug'])
+
+    for index, (category_index, brand_index, name, description, base_price) in enumerate(PRODUCTS):
+        if index >= len(legacy_products) or category_index >= len(categories) or brand_index >= len(brands):
+            break
+        product = legacy_products[index]
+        product.category = categories[category_index]
+        product.brand = brands[brand_index]
+        product.name = name
+        product.slug = slugify(name)
+        product.description = description
+        product.save(update_fields=['category', 'brand', 'name', 'slug', 'description'])
+        price = Decimal(base_price)
+        for sku in SKU.objects.filter(listing__product=product):
+            sku.selling_price = price
+            sku.mrp = price * Decimal('1.25')
+            sku.save(update_fields=['selling_price', 'mrp'])
+
+    legacy_vendors = list(Vendor.objects.order_by('id')[:len(vendor_names)])
+    for index, vendor in enumerate(legacy_vendors):
+        vendor.name = vendor_names[index]
+        vendor.slug = slugify(vendor_names[index])
+        vendor.description = f'{vendor_names[index]} - trusted marketplace seller.'
+        vendor.save(update_fields=['name', 'slug', 'description'])
+
+    return min(len(legacy_products), len(PRODUCTS))
+
+
 def create_demo_user(index, role=User.Role.CUSTOMER):
     phone_prefix = '9900' if role == User.Role.CUSTOMER else '9800'
     user = User(
@@ -131,6 +197,9 @@ def create_demo_user(index, role=User.Role.CUSTOMER):
 
 
 def seed():
+    refreshed = refresh_legacy_catalog()
+    if refreshed:
+        return f'Refreshed {refreshed} legacy products with realistic catalog data.'
     if Product.objects.filter(slug__startswith='demo-product-').exists():
         return 'Demo data already exists; no records were created.'
     if Product.objects.exists():
