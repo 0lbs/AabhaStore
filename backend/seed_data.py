@@ -34,7 +34,7 @@ CATEGORIES = [
     ('Electronics', 'electronics'),
     ('Fashion', 'fashion'),
     ('Home & Kitchen', 'home-kitchen'),
-    ('Beauty & Personal Care', 'beauty-personal-care'),
+    ('Personal Care', 'beauty-personal-care'),
     ('Sports & Outdoors', 'sports-outdoors'),
     ('Books & Stationery', 'books-stationery'),
     ('Toys & Games', 'toys-games'),
@@ -70,7 +70,7 @@ PRODUCTS = [
     (2, 8, 'Pigeon Electric Kettle 1.5L', 'Stainless steel body, auto shut-off, boil-dry protection, 1500W.', 999),
     (2, 7, 'Philips Mixer Grinder 750W', '750W motor, 3 stainless steel jars, 3-speed control, durable blades.', 3299),
     (2, 9, 'Prestige Non-Stick Cookware Set', '5-piece non-stick cookware set, induction compatible, even heat distribution.', 3999),
-    # Beauty & Personal Care (3)
+    # Personal Care (3)
     (3, 10, 'Himalaya Neem Face Wash', 'Natural neem extract, deep cleanses, prevents acne, suitable for all skin types.', 199),
     (3, 11, 'Dabur Red Toothpaste', 'Ayurvedic formula with laung and pudina, fights germs, fresh breath.', 99),
     (3, 12, 'Lakme 9 to 5 Foundation', 'Long-lasting liquid foundation, SPF 15, natural matte finish.', 599),
