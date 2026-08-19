@@ -143,6 +143,8 @@ function formatPrice(price) {
 function Layout({ children }) {
   const { user, logout } = useAuth()
   const [search, setSearch] = useState('')
+  const [suggestions, setSuggestions] = useState([])
+  const [searchFocused, setSearchFocused] = useState(false)
   const [categories, setCategories] = useState([])
   const [accountOpen, setAccountOpen] = useState(false)
   const navigate = useNavigate()
@@ -160,9 +162,40 @@ function Layout({ children }) {
     if (q !== null) setSearch(q)
   }, [searchParams])
 
+  useEffect(() => {
+    const query = search.trim()
+    if (query.length < 2) {
+      setSuggestions([])
+      return undefined
+    }
+
+    let active = true
+    const timer = setTimeout(() => {
+      publicFetch(`/products/?search=${encodeURIComponent(query)}&page_size=5`)
+        .then(data => {
+          if (active) setSuggestions(Array.isArray(data?.results) ? data.results : [])
+        })
+        .catch(() => {
+          if (active) setSuggestions([])
+        })
+    }, 220)
+
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [search])
+
   const handleSearch = (e) => {
     e.preventDefault()
+    setSuggestions([])
     navigate(`/?q=${encodeURIComponent(search)}`)
+  }
+
+  const chooseSuggestion = (product) => {
+    setSearch(product.name)
+    setSuggestions([])
+    navigate(`/?q=${encodeURIComponent(product.name)}`)
   }
 
   return (
@@ -171,56 +204,84 @@ function Layout({ children }) {
         <div className="header-top">
           <div className="header-inner">
             <h1 className="logo" onClick={() => navigate('/')}>Aabha<span>Store</span></h1>
-            <form onSubmit={handleSearch} className="search-bar">
+            <form
+              onSubmit={handleSearch}
+              className="search-bar"
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
+            >
               <input
                 type="text"
-                placeholder="Search for products, brands and more..."
+                placeholder="Find something worth keeping..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
+                aria-label="Search products"
               />
-              <button type="submit" aria-label="Search">🔍</button>
+              <button type="submit" aria-label="Search">⌕</button>
+              {searchFocused && search.trim().length >= 2 && (
+                <div className="search-suggestions">
+                  {suggestions.length > 0 ? suggestions.map(product => (
+                    <button
+                      key={product.id}
+                      type="button"
+                      className="suggestion-item"
+                      onMouseDown={e => e.preventDefault()}
+                      onClick={() => chooseSuggestion(product)}
+                    >
+                      <span className="suggestion-mark" aria-hidden="true">◌</span>
+                      <span className="suggestion-copy">
+                        <strong>{product.name}</strong>
+                        <small>{product.brand_name || 'Aabha edit'} · {formatPrice(product.min_price)}</small>
+                      </span>
+                      <span className="suggestion-arrow" aria-hidden="true">↗</span>
+                    </button>
+                  )) : (
+                    <div className="suggestion-empty">Searching the shelves...</div>
+                  )}
+                </div>
+              )}
             </form>
             <nav className="nav">
               <div className="account-menu" onMouseEnter={() => setAccountOpen(true)} onMouseLeave={() => setAccountOpen(false)}>
                 {user ? (
                   <>
                     <span className="account-trigger">
-                      <span className="account-label">Hello, {user.first_name || user.email.split('@')[0]}</span>
-                      <span className="account-sub">Account & Lists</span>
+                      <span className="account-label">Welcome, {user.first_name || user.email.split('@')[0]}</span>
+                      <span className="account-sub"><span className="nav-glyph" aria-hidden="true">◎</span> Your space</span>
                     </span>
                     {accountOpen && (
                       <div className="account-dropdown">
-                        <Link to="/profile">👤 My Profile</Link>
-                        <Link to="/profile#addresses">📍 My Addresses</Link>
-                        <Link to="/orders">📦 My Orders</Link>
-                        <Link to="/cart">🛒 My Cart</Link>
-                        <button onClick={logout} className="logout-btn">Logout</button>
+                        <Link to="/profile"><span className="menu-glyph" aria-hidden="true">◎</span> Profile</Link>
+                        <Link to="/profile#addresses"><span className="menu-glyph" aria-hidden="true">⌖</span> Places</Link>
+                        <Link to="/orders"><span className="menu-glyph" aria-hidden="true">◇</span> Purchases</Link>
+                        <Link to="/cart"><span className="menu-glyph" aria-hidden="true">◌</span> Saved bag</Link>
+                        <button onClick={logout} className="logout-btn"><span className="menu-glyph" aria-hidden="true">↪</span> Sign out</button>
                       </div>
                     )}
                   </>
                 ) : (
                   <>
                     <span className="account-trigger" onClick={() => navigate('/login')}>
-                      <span className="account-label">Hello, Sign in</span>
-                      <span className="account-sub">Account & Lists</span>
+                      <span className="account-label">New here?</span>
+                      <span className="account-sub"><span className="nav-glyph" aria-hidden="true">◎</span> Join Aabha</span>
                     </span>
                   </>
                 )}
               </div>
               <Link to="/orders" className="nav-link">
-                <span className="account-label">Returns</span>
-                <span className="account-sub">& Orders</span>
+                <span className="account-label">Your activity</span>
+                <span className="account-sub"><span className="nav-glyph" aria-hidden="true">◇</span> Purchases</span>
               </Link>
               <Link to="/cart" className="cart-link">
-                <span className="cart-icon">🛒</span>
-                <span className="cart-label">Cart</span>
+                <span className="cart-icon" aria-hidden="true">◌</span>
+                <span className="cart-label">Bag</span>
               </Link>
             </nav>
           </div>
         </div>
         {categories.length > 0 && (
           <div className="category-bar">
-            <span className="category-title">☰ Shop by Category</span>
+            <span className="category-title"><span aria-hidden="true">✦</span> Browse collections</span>
             {categories.map(cat => (
               <Link key={cat.id} to={`/?category=${cat.id}`}>{cat.name}</Link>
             ))}
@@ -231,30 +292,30 @@ function Layout({ children }) {
       <footer className="footer">
         <div className="footer-inner">
           <div className="footer-col">
-            <h4>Get to Know Us</h4>
+            <h4>The Aabha edit</h4>
             <a>About AabhaStore</a>
-            <a>Careers</a>
-            <a>Press Releases</a>
+            <a>Our point of view</a>
+            <a>Journal</a>
           </div>
           <div className="footer-col">
-            <h4>Let Us Help You</h4>
+            <h4>Need a hand?</h4>
             <Link to="/profile">Your Account</Link>
             <Link to="/orders">Your Orders</Link>
-            <a>Shipping Rates & Policies</a>
-            <Link to="/orders">Returns & Replacements</Link>
+            <a>Delivery notes</a>
+            <Link to="/orders">Returns desk</Link>
           </div>
           <div className="footer-col">
-            <h4>Make Money with Us</h4>
-            <a>Sell on AabhaStore</a>
-            <a>Become a Vendor</a>
-            <a>Fulfilment by AabhaStore</a>
+            <h4>For makers & vendors</h4>
+            <a>Sell with Aabha</a>
+            <a>Partner with us</a>
+            <a>How the marketplace works</a>
           </div>
           <div className="footer-col">
-            <h4>Payment Methods</h4>
+            <h4>Ways to pay</h4>
             <a>UPI</a>
             <a>Net Banking</a>
             <a>Credit / Debit Cards</a>
-            <a>EMI Options</a>
+            <a>Payment questions</a>
           </div>
         </div>
         <div className="footer-bottom">
@@ -320,12 +381,12 @@ function HomePage() {
       {!q && !category && (
         <section className="hero">
           <div className="hero-content">
-            <h2>Discover Amazing Products</h2>
-            <p>Shop from multiple trusted vendors in one place</p>
+            <h2>Find your next favorite thing</h2>
+            <p>A considered mix of useful, beautiful, and quietly unexpected goods.</p>
             <div className="hero-badges">
-              <span>🚚 Free Delivery</span>
-              <span>🔄 Easy Returns</span>
-              <span>🔒 Secure Payments</span>
+              <span>↗ Dispatch with care</span>
+              <span>↺ Easy returns</span>
+              <span>✦ Protected checkout</span>
             </div>
           </div>
         </section>
